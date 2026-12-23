@@ -1,0 +1,210 @@
+openapi: 3.0.3
+info:
+  title: Allconfs Public Meeting Search API
+  version: 1.0.0
+  description: |
+    Read-only public meeting search API of 学术会议云 (https://www.allconfs.org).
+    Public listed meetings only (same eligibility as the public meeting list).
+    Anonymous access, rate limited per IP: 60 req/min, 1000 req/day.
+    Envelope: {"code":0,"msg":"ok","data":{...}}
+    Error codes: 0 ok | 1003 rate limited (HTTP 429) | 2001 bad parameter (400)
+                 2002 not found (404) | 2003 method not allowed (405) | 3001 server error (500)
+servers:
+  - url: https://www.allconfs.org
+    description: production
+  - url: http://localhost:1005
+    description: local dev
+tags:
+  - name: opendata
+paths:
+  /opendata/v1/search_meeting.asp:
+    get:
+      tags: [opendata]
+      summary: Search public meetings
+      operationId: searchMeetings
+      parameters:
+        - {name: q, in: query, description: keyword (<=60 chars) matching title/summary/organizer, schema: {type: string, maxLength: 60}}
+        - {name: subject, in: query, description: subject name or id (see meta.asp), schema: {type: string}}
+        - {name: index, in: query, description: "one of EI, Scopus, SCI, SCIE, ESCI, ISTP, CPCI, CNKI, DOAJ, Inspec, IEEE, Google, CSA", schema: {type: string}}
+        - {name: city, in: query, description: exact city name (see meta.asp), schema: {type: string}}
+        - {name: province, in: query, description: exact province/region name or id (see meta.asp), schema: {type: string}}
+        - {name: year, in: query, description: meeting year, schema: {type: integer}}
+        - {name: month, in: query, description: "meeting month: 3 | 3-5 | 3,5,9", schema: {type: string}}
+        - {name: from, in: query, description: meeting start date >= YYYY-MM-DD, schema: {type: string, format: date}}
+        - {name: to, in: query, description: meeting start date <= YYYY-MM-DD, schema: {type: string, format: date}}
+        - {name: upcoming, in: query, description: "1 = only meetings starting today or later", schema: {type: integer, enum: [0, 1]}}
+        - {name: has_deadline, in: query, description: "1 = only meetings with an upcoming full-paper deadline", schema: {type: integer, enum: [0, 1]}}
+        - {name: deadline_before, in: query, description: deadline in [today, YYYY-MM-DD], schema: {type: string, format: date}}
+        - {name: sort, in: query, schema: {type: string, enum: [date_asc, date_desc, hot], default: date_asc}}
+        - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: size, in: query, schema: {type: integer, minimum: 1, maximum: 20, default: 10}}
+      responses:
+        "200":
+          description: Search result page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SearchResponse"
+        "400": {description: "code 2001 bad parameter"}
+        "429": {description: "code 1003 rate limited (Retry-After: 60)"}
+  /opendata/v1/meeting.asp:
+    get:
+      tags: [opendata]
+      summary: Public meeting detail
+      operationId: getMeeting
+      parameters:
+        - {name: id, in: query, required: true, schema: {type: integer}}
+      responses:
+        "200":
+          description: Meeting detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeetingResponse"
+        "404": {description: "code 2002 meeting not found or not public"}
+  /opendata/v1/meta.asp:
+    get:
+      tags: [opendata]
+      summary: Filter dictionaries (subjects, indices, provinces+cities, years)
+      operationId: getMeta
+      responses:
+        "200":
+          description: Dictionaries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MetaResponse"
+components:
+  schemas:
+    Envelope:
+      type: object
+      required: [code, msg]
+      properties:
+        code: {type: integer}
+        msg: {type: string}
+        data: {nullable: true}
+    SearchItem:
+      type: object
+      properties:
+        id: {type: integer}
+        title: {type: string}
+        title_so: {type: string}
+        start_date: {type: string, nullable: true, format: date}
+        end_date: {type: string, nullable: true, format: date}
+        city: {type: string}
+        province: {type: string}
+        subject: {type: string}
+        indexing: {type: string}
+        deadline: {type: string, nullable: true, format: date}
+        online_mode: {type: string, enum: [onsite, online, hybrid, unknown]}
+        summary: {type: string}
+        organizer: {type: string}
+        official_url: {type: string}
+        site_url: {type: string}
+        url: {type: string}
+    SearchData:
+      type: object
+      properties:
+        total: {type: integer}
+        page: {type: integer}
+        size: {type: integer}
+        pages: {type: integer}
+        as_of: {type: string}
+        source: {type: string}
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/SearchItem"}
+    SearchResponse:
+      allOf:
+        - $ref: "#/components/schemas/Envelope"
+        - type: object
+          properties:
+            data: {$ref: "#/components/schemas/SearchData"}
+    MeetingResponse:
+      allOf:
+        - $ref: "#/components/schemas/Envelope"
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                id: {type: integer}
+                title: {type: string}
+                title_so: {type: string}
+                title_en: {type: string}
+                start_date: {type: string, nullable: true}
+                end_date: {type: string, nullable: true}
+                city: {type: string}
+                province: {type: string}
+                address: {type: string}
+                subject: {type: string}
+                indexing: {type: string}
+                online_mode: {type: string}
+                organizer: {type: string}
+                co_organizer: {type: string}
+                supporters: {type: string}
+                summary: {type: string}
+                deadlines:
+                  type: object
+                  properties:
+                    abstract: {type: string, nullable: true}
+                    full_paper: {type: string, nullable: true}
+                    camera_ready: {type: string, nullable: true}
+                detail_html: {type: string}
+                contact_html: {type: string, nullable: true}
+                contact_requires_registration: {type: boolean}
+                image_url: {type: string}
+                official_url: {type: string}
+                site_url: {type: string}
+                url: {type: string}
+                as_of: {type: string}
+                source: {type: string}
+    MetaResponse:
+      allOf:
+        - $ref: "#/components/schemas/Envelope"
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                total_meetings: {type: integer}
+                as_of: {type: string}
+                source: {type: string}
+                subjects:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      id: {type: string}
+                      name: {type: string}
+                indices:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      code: {type: string}
+                      name: {type: string}
+                      iid: {type: integer}
+                provinces:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      id: {type: integer}
+                      name: {type: string}
+                      cities:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id: {type: integer}
+                            name: {type: string}
+                years:
+                  type: array
+                  items: {type: integer}
+                sorts:
+                  type: array
+                  items: {type: string}
+                online_modes:
+                  type: array
+                  items: {type: string}
